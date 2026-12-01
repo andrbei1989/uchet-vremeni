@@ -190,6 +190,21 @@
         <div class="muted small" id="backupInfo" style="margin-top:8px"></div>
       </div>
       <div class="card">
+        <div class="row between"><h3>Доступ для партнёра</h3><span class="badge" id="viewerBadge">…</span></div>
+        <div class="muted small" style="margin:6px 0 8px">Отдельная страница только для просмотра: кто на работе, статистика и Excel. Ничего изменить там нельзя. Партнёр сам придумывает пароль по ссылке-приглашению; ссылка срабатывает один раз.</div>
+        <div id="viewerInvite" class="hidden" style="margin-bottom:8px">
+          <div class="field">Ссылка-приглашение — отправьте партнёру
+            <input class="input mono" id="viewerLink" readonly onclick="this.select()">
+          </div>
+          <button class="btn sm" style="margin-top:6px" data-action="viewer-copy">Копировать ссылку</button>
+        </div>
+        <div class="grid2">
+          <button class="btn primary" data-action="viewer-invite">Пригласить партнёра</button>
+          <button class="btn danger" data-action="viewer-reset">Сбросить доступ</button>
+        </div>
+        <div class="muted small" style="margin-top:8px">Страница партнёра: <a id="partnerUrl" target="_blank" rel="noopener"></a></div>
+      </div>
+      <div class="card">
         <h3>Пароль администратора</h3>
         <div class="grid2" style="margin-top:8px">
           <input class="input" type="password" id="newPw" placeholder="Новый пароль" autocomplete="new-password">
@@ -218,6 +233,7 @@
 
 <script src="qr.js?v=8.0"></script>
 <script src="xlsx.js?v=6.0"></script>
+<script src="core.js?v=8.0"></script>
 <script src="app.js?v=8.0"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 /**
  * Учёт рабочего времени — сервер на Google Apps Script.
- * Версия 7.
+ * Версия 8.
  *
  * Установка (один раз):
  * 1. Создайте Google Таблицу.
@@ -20,7 +20,7 @@
  * (Настройки → Автоматика), когда доступ уже разрешён.
  */
 
-var VERSION = 7;
+var VERSION = 8;
 
 var SHEET_EMP = 'Сотрудники';
 var SHEET_ATT = 'Отметки';
@@ -44,11 +44,13 @@ var ST_BLOCKED = 'заблокирован';
 
 var DUP_WINDOW_MS = 2 * 60 * 1000;   /* повторный скан того же постера в течение 2 минут не создаёт новую строку */
 
-var PUBLIC_ACTIONS = { ping: 1, setup: 1, register: 1, punch: 1 };
+var PUBLIC_ACTIONS = { ping: 1, setup: 1, register: 1, punch: 1, viewerSetup: 1, viewerStatus: 1 };
+/* партнёр (только просмотр): свой пароль, который он задаёт сам по ссылке-приглашению */
+var VIEWER_ACTIONS = { viewerLogin: 1, board: 1, read: 1, staff: 1, viewSettings: 1 };
 var ADMIN_ACTIONS = {
   login: 1, changePassword: 1, employees: 1, addEmployee: 1, updateEmployee: 1,
   regenKey: 1, board: 1, read: 1, getSettings: 1, saveSettings: 1,
-  addPunch: 1, voidPunch: 1, deleteEmployee: 1, backupNow: 1, tgLink: 1, tgTest: 1, installAutomation: 1
+  addPunch: 1, voidPunch: 1, deleteEmployee: 1, viewerInvite: 1, viewerReset: 1, backupNow: 1, tgLink: 1, tgTest: 1, installAutomation: 1
 };
 
 function doGet(e) {
@@ -76,6 +78,17 @@ function ttRoute(a, p) {
     if (a === 'setup') return ttSetup(p);
     if (a === 'register') return ttRegister(p);
     if (a === 'punch') return ttPunch(p);
+    if (a === 'viewerSetup') return ttViewerSetup(p);
+    if (a === 'viewerStatus') return ttViewerStatus(p);
+  }
+  if (VIEWER_ACTIONS[a] && !(ADMIN_ACTIONS[a] && ttIsAdminPw(p.pw))) {
+    var va = ttAuth(p, true);
+    if (!va.ok) return va;
+    if (a === 'viewerLogin') return { ok: true, version: VERSION, role: va.role };
+    if (a === 'board') { var b = ttBoard(); b.rows.forEach(function (r) { delete r.device; }); return b; }
+    if (a === 'read') return ttRead(p);
+    if (a === 'staff') return { ok: true, rows: ttEmployeeList().map(function (e) { return { code: e.code, name: e.name, status: e.status, bound: e.bound, since: e.boundIso }; }) };
+    if (a === 'viewSettings') return { ok: true, settings: ttViewSettings() };
   }
   if (ADMIN_ACTIONS[a]) {
     var auth = ttAuth(p);
@@ -87,6 +100,8 @@ function ttRoute(a, p) {
     if (a === 'updateEmployee') return ttUpdateEmployee(p);
     if (a === 'regenKey') return ttRegenKey(p);
     if (a === 'deleteEmployee') return ttDeleteEmployee(p);
+    if (a === 'viewerInvite') return ttViewerInvite();
+    if (a === 'viewerReset') return ttViewerReset();
     if (a === 'board') return ttBoard();
     if (a === 'read') return ttRead(p);
     if (a === 'getSettings') return { ok: true, settings: ttSettingsFull() };
@@ -123,18 +138,66 @@ function ttSetup(p) {
 }
 
 /** Проверка пароля + защита от подбора: после 10 ошибок вход закрыт на 15 минут. */
-function ttAuth(p) {
+function ttIsAdminPw(pw) {
+  var props = ttProps();
+  return !!props.getProperty('admin_hash') && ttHash(props.getProperty('admin_salt') + '|' + String(pw || '')) === props.getProperty('admin_hash');
+}
+function ttIsViewerPw(pw) {
+  var props = ttProps();
+  return !!props.getProperty('viewer_hash') && ttHash(props.getProperty('viewer_salt') + '|' + String(pw || '')) === props.getProperty('viewer_hash');
+}
+/** allowViewer: пароль партнёра тоже подходит (только для действий просмотра). */
+function ttAuth(p, allowViewer) {
   if (!ttHasPassword()) return { ok: false, error: 'not_configured' };
   var cache = CacheService.getScriptCache();
   var fails = Number(cache.get('auth_fails') || 0);
   if (fails >= 10) return { ok: false, error: 'locked' };
-  var props = ttProps();
-  var good = ttHash(props.getProperty('admin_salt') + '|' + String(p.pw || '')) === props.getProperty('admin_hash');
-  if (!good) {
-    cache.put('auth_fails', String(fails + 1), 900);
-    return { ok: false, error: 'bad_password' };
+  var role = ttIsAdminPw(p.pw) ? 'admin' : (allowViewer && ttIsViewerPw(p.pw) ? 'viewer' : '');
+  if (role) {
+    if (fails) cache.remove('auth_fails'); /* удачный вход обнуляет счётчик ошибок */
+    return { ok: true, role: role };
   }
+  cache.put('auth_fails', String(fails + 1), 900);
+  return { ok: false, error: 'bad_password' };
+}
+
+/* ================= доступ партнёра ================= */
+function ttViewerStatus(p) {
+  var props = ttProps();
+  var inv = props.getProperty('viewer_invite');
+  return { ok: true, configured: !!props.getProperty('viewer_hash'),
+    inviteValid: !!(inv && p.invite && ttHash(String(p.invite)) === inv) };
+}
+/** Партнёр сам задаёт пароль по одноразовой ссылке-приглашению. */
+function ttViewerSetup(p) {
+  var props = ttProps();
+  var inv = props.getProperty('viewer_invite');
+  if (!inv || !p.invite || ttHash(String(p.invite)) !== inv) return { ok: false, error: 'bad_invite' };
+  var pw = String(p.pw || '');
+  if (pw.length < 6) return { ok: false, error: 'weak_password' };
+  if (ttIsAdminPw(pw)) return { ok: false, error: 'same_as_admin' };
+  var salt = Utilities.getUuid();
+  props.setProperties({ viewer_salt: salt, viewer_hash: ttHash(salt + '|' + pw), viewer_since: new Date().toISOString() });
+  props.deleteProperty('viewer_invite');
+  return { ok: true, version: VERSION };
+}
+/** Админ: новое приглашение. Старый пароль партнёра при этом перестаёт работать. */
+function ttViewerInvite() {
+  var props = ttProps();
+  var token = ttSecret();
+  ['viewer_hash', 'viewer_salt', 'viewer_since'].forEach(function (k) { props.deleteProperty(k); });
+  props.setProperty('viewer_invite', ttHash(token));
+  return { ok: true, invite: token };
+}
+function ttViewerReset() {
+  var props = ttProps();
+  ['viewer_hash', 'viewer_salt', 'viewer_since', 'viewer_invite'].forEach(function (k) { props.deleteProperty(k); });
   return { ok: true };
+}
+function ttViewSettings() {
+  var s = ttSettings();
+  return { schedule: s.schedule, workStart: s.workStart, workEnd: s.workEnd, workDays: s.workDays,
+    lunchMinutes: s.lunchMinutes, lateTolerance: s.lateTolerance, radius: s.radius, lat: s.lat, lng: s.lng };
 }
 
 function ttChangePassword(p) {
@@ -278,6 +341,7 @@ function ttEmpPublic(r) {
     status: ttStr(r[E_STATUS]) || ST_ACTIVE,
     device: ttStr(r[E_DEVICE]),
     boundAt: ttWhen(r[E_BOUND]),
+    boundIso: r[E_BOUND] instanceof Date ? r[E_BOUND].toISOString() : ttStr(r[E_BOUND]),
     bound: !!ttStr(r[E_SECRET])
   };
 }
@@ -653,6 +717,9 @@ function ttSettingsFull() {
   s.lastBackup = ttWhen(props.getProperty('last_backup'));
   s.lastBackupUrl = props.getProperty('last_backup_url') || '';
   s.lastTick = ttWhen(props.getProperty('last_tick'));
+  s.viewerConfigured = !!props.getProperty('viewer_hash');
+  s.viewerSince = ttWhen(props.getProperty('viewer_since'));
+  s.viewerInvitePending = !!props.getProperty('viewer_invite');
   try {
     s.automation = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'ttTick'; });
   } catch (err) {

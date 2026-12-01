@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f766e">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Обзор посещаемости</title>
+<link rel="stylesheet" href="styles.css?v=8.0">
+<style>
+  /* страница партнёра: шире, чем админка, без нижнего меню */
+  body{padding-bottom:24px}
+  .pwrap{max-width:1100px;margin:0 auto;padding:0 14px}
+  .ptop{background:#0f766e;color:#fff;padding:14px 0 16px;margin-bottom:14px}
+  .ptop .row{max-width:1100px;margin:0 auto;padding:0 14px}
+  .ptop h1{font-size:19px;margin:0;color:#fff}
+  .ptop .sub{font-size:12.5px;opacity:.85}
+  .ptop .btn{background:rgba(255,255,255,.16);color:#fff;border-color:transparent}
+  .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  .tile{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+  .tile .v{font-size:28px;font-weight:800;letter-spacing:-.02em;line-height:1.1}
+  .tile .l{font-size:12.5px;color:var(--muted);margin-top:2px}
+  .tile.g .v{color:#15803d}.tile.b .v{color:#2563eb}.tile.r .v{color:#b91c1c}
+  .cols{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:10px}
+  .col h4{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+  .person{display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid #f1f5f9;font-size:13.5px}
+  .person:last-child{border-bottom:0}
+  .person .t{color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+  .periods{display:flex;flex-wrap:wrap;gap:6px;align-items:end}
+  .periods .field{min-width:140px}
+  .scroll{overflow-x:auto}
+  .tbl td.bad{color:#b91c1c;font-weight:600}
+  .tbl tfoot td{font-weight:700;border-top:2px solid var(--line)}
+  .hint{font-size:12px;color:var(--muted);margin-top:8px;line-height:1.45}
+  .login{max-width:420px;margin:40px auto}
+  @media (max-width:760px){.tiles{grid-template-columns:repeat(2,1fr)}.cols{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header class="ptop">
+  <div class="row between">
+    <div class="stack" style="gap:0">
+      <h1>Обзор посещаемости</h1>
+      <div class="sub" id="topSub">Только просмотр</div>
+    </div>
+    <button class="btn sm hidden" id="logoutBtn" data-action="logout">Выйти</button>
+  </div>
+</header>
+
+<div class="pwrap">
+  <!-- вход -->
+  <section id="v-login" class="login hidden">
+    <div class="card">
+      <h3 id="loginTitle">Вход</h3>
+      <div class="muted small" id="loginText" style="margin:4px 0 10px">Введите пароль для просмотра.</div>
+      <label class="field">Пароль<input class="input" type="password" id="pw" autocomplete="current-password"></label>
+      <label class="field hidden" id="pw2Box" style="margin-top:8px">Повторите пароль<input class="input" type="password" id="pw2" autocomplete="new-password"></label>
+      <button class="btn primary block" style="margin-top:12px" data-action="login" id="loginBtn">Войти</button>
+    </div>
+  </section>
+
+  <!-- обзор -->
+  <section id="v-main" class="hidden">
+    <div class="card">
+      <div class="row between">
+        <h3 style="margin:0">Сейчас</h3>
+        <div class="row" style="gap:8px"><span class="muted small" id="nowAt"></span><button class="btn sm" data-action="refresh">Обновить</button></div>
+      </div>
+      <div class="tiles" style="margin-top:10px" id="tiles"></div>
+      <div class="cols" id="cols"></div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin:0 0 10px">Статистика за период</h3>
+      <div class="periods">
+        <button class="btn sm" data-action="period" data-period="day">Сегодня</button>
+        <button class="btn sm" data-action="period" data-period="week">Неделя</button>
+        <button class="btn sm" data-action="period" data-period="month">Этот месяц</button>
+        <button class="btn sm" data-action="period" data-period="prev">Прошлый месяц</button>
+        <label class="field">С даты<input class="input" type="date" id="from"></label>
+        <label class="field">По дату<input class="input" type="date" id="to"></label>
+        <button class="btn primary sm" data-action="xlsx" style="margin-left:auto">Скачать Excel за месяц</button>
+      </div>
+      <div class="scroll" style="margin-top:12px"><div id="stats"></div></div>
+      <div class="hint" id="statsHint"></div>
+    </div>
+  </section>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="xlsx.js?v=6.0"></script>
+<script src="core.js?v=8.0"></script>
+<script src="partner.js?v=8.0"></script>
+</body>
+</html>
